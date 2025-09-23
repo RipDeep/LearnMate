@@ -45,7 +45,6 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-
 // Initialize Firebase
 const firebaseApp = initializeApp(firebaseConfig);
 const firebaseAuth = getAuth(firebaseApp);
@@ -104,9 +103,10 @@ export const FirebaseProvider = (props) => {
     // Name and email are available
     const displayName = user.displayName; // full name from Google account
     const email = user.email;
+    const photoURL = user.photoURL;
 
     // Optional: save in Firestore
-    await saveUserDetails(user.uid, displayName, email);
+    await saveUserDetails(user.uid, displayName, email, photoURL);
 
     return user;
   };
@@ -240,13 +240,18 @@ export const FirebaseProvider = (props) => {
     photoURL = null,
     password = null
   ) => {
+    const userRef = doc(firestore, "users", userId);
+    const userSnap = await getDoc(userRef);
+
+    const existingData = userSnap.exists() ? userSnap.data() : {};
+
     const userData = {
       uid: userId,
       name: name || "Anonymous",
       email: email || "",
       password: password || "", // insecure to store passwords in Firestore
       createdAt: new Date(),
-      ...(photoURL ? { photoURL } : {}), // only add if exists
+      photoURL: existingData.photoURL || googlePhotoURL || null, // only add if exists
     };
 
     await setDoc(doc(firestore, "users", userId), userData);

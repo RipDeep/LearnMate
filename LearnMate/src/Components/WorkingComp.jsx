@@ -99,6 +99,22 @@ function WorkingComp() {
   // Slice for carousel
   const visibleFeedbacks = allFeedbacks.slice(visibleIndex, visibleIndex + 2);
 
+
+  // useEffect(() => {
+  //     const fetchProfilePic = async () => {
+  //       if (!user) return;
+  
+  //       // Fetch extra user details from Firestore
+  //       const details = await firebase.getUserDetails();
+  //       if (details?.profilePic) {
+  //         setPreview(details.profilePic); // Show profile pic on refresh
+  //       }
+  //     };
+  
+  //     fetchProfilePic();
+  //   }, [user]);
+
+
   const handleNextFeedback = () => {
     if (visibleIndex + 2 < allFeedbacks.length) {
       setVisibleIndex(visibleIndex + 2);

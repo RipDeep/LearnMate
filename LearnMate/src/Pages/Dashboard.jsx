@@ -164,7 +164,7 @@ function Dashboard() {
     const fetchUserStats = async () => {
       const details = await firebase.getUserDetails();
       if (details) {
-        const calculatedLevel = getLevelFromStreak(details.currentStreak || 0);
+        const calculatedLevel = getLevelFromStreak(details.maxStreak || 0);
         const calculatedRank = getRankFromStreak(details.currentStreak || 0);
 
         setUserStats((prev) => ({
@@ -607,13 +607,14 @@ function Dashboard() {
       }
 
       if (!isMounted) return;
+      
 
       setUserStats((prev) => ({
         ...prev,
         streak: currentStreak,
         bestStreak,
-        level: getLevelFromStreak(currentStreak),
-        rank: getRankFromStreak(currentStreak),
+        level: getLevelFromStreak(bestStreak),
+        rank: getRankFromStreak(bestStreak),
       }));
 
       // --- Dynamic badges ---
@@ -633,13 +634,13 @@ function Dashboard() {
 
       // --- Fetch old badges ---
       const oldBadges = await firebase.getUserBadges(user.uid);
-      console.log("OLDDDDDDD", oldBadges);
+
 
       // --- Filter only truly new badges ---
       const newlyUnlocked = badgesToSave.filter(
         (b) => !oldBadges.some((ob) => ob.name === b.name)
       );
-      console.log("NEWWWW", newlyUnlocked);
+
 
       if (newlyUnlocked.length > 0) {
         // Save & update once
