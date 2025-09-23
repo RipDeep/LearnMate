@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useFirebase } from "../Context/Firebase";
 import { Activity } from "lucide-react";
 import {
@@ -15,9 +15,12 @@ import {
 } from "lucide-react";
 import imageCompression from "browser-image-compression";
 import Navbar from "../Components/Navbar";
+import { motion, AnimatePresence } from "framer-motion";
 
 function Dashboard() {
   const [isUploading, setIsUploading] = useState(false);
+  const [newBadge, setNewBadge] = useState(null);
+
   const [userStats, setUserStats] = useState({
     name: "",
     username: "",
@@ -69,6 +72,29 @@ function Dashboard() {
     if (streak >= 5) return "Beginner";
     return "Novice";
   };
+
+  const iconMap = {
+    activity: <Activity className="w-6 h-6 text-green-500" />,
+    zap: <Zap className="w-6 h-6 text-blue-500" />,
+    star: <Star className="w-6 h-6 text-purple-500" />,
+    award: <Award className="w-6 h-6 text-yellow-500" />,
+  };
+
+  // --- Badge definitions ---
+  const badgeMilestones = [
+    { streak: 25, name: "Streak Starter", icon: "🔥" },
+    { streak: 50, name: "Consistency Champ", icon: "🏆" },
+    { streak: 100, name: "Master Streak", icon: "⚡" },
+    { streak: 200, name: "Legendary Learner", icon: "🚀" },
+  ];
+
+  const progressMilestones = [
+    { progress: 25, name: "Getting Started", icon: "activity" },
+    { progress: 50, name: "Halfway There", icon: "zap" },
+    { progress: 75, name: "Almost Master", icon: "star" },
+    { progress: 100, name: "Goal Achiever", icon: "award" },
+  ];
+
   useEffect(() => {
     const fetchData = async () => {
       const data = await firebase.getCurrentUserData();
@@ -173,12 +199,14 @@ function Dashboard() {
   ];
 
   const getProgressColor = (percentage) => {
-    if (percentage >= 80) return "bg-green-600 border-green-700";
-    if (percentage >= 60) return "bg-green-400 border-green-500";
-    if (percentage >= 40) return "bg-green-200 border-green-300";
-    if (percentage > 0) return "bg-green-100 border-green-200";
-    return "bg-gray-100 border-gray-200"; // 0%
-  };
+  if (percentage >= 80) return "bg-green-600 border-green-700";   // 80–100% (deep forest green)
+  if (percentage >= 60) return "bg-green-400 border-green-500";   // 60–79% (emerald green)
+  if (percentage >= 40) return "bg-green-300 border-green-400";   // 40–59% (fresh green)
+  if (percentage >= 20) return "bg-green-200 border-green-300";   // 20–39% (lime green)
+  if (percentage > 0)   return "bg-green-100 border-green-200";   // 1–19% (mint green)
+  return "bg-gray-200 border-gray-300";                           // 0% (neutral gray)
+};
+
 
   const getProgressIntensity = (percentage) => {
     if (percentage >= 80) return "Very High";
@@ -319,15 +347,15 @@ function Dashboard() {
       };
 
       // 6️⃣ Update userStats in one go
-      const level = getLevelFromStreak(currentStreak);
-      const rank = getRankFromStreak(currentStreak);
+      const level = getLevelFromStreak(activeDays);
+      const rank = getRankFromStreak(activeDays);
 
       setUserStats((prev) => ({
         ...prev,
         streak: currentStreak,
         bestStreak,
         level: level,
-        rank,
+        rank : rank,
         name: firebase.user?.displayName || "Anonymous",
         username: firebase.user?.email?.split("@")[0] || "user",
         totalProblems: days.reduce((sum, d) => sum + d.problems, 0),
@@ -348,20 +376,30 @@ function Dashboard() {
     fetchProgress();
   }, [firebase]);
 
-  useEffect(() => {
-    if (!yearData || yearData.length === 0) return;
+ useEffect(() => {
+  if (!yearData || yearData.length === 0) return;
 
-    const activeDays = yearData.filter((d) => d.problems > 0);
-    const totalPercentage = activeDays.reduce(
-      (acc, d) => acc + (d.progressPercentage || 0),
-      0
-    );
+  // Only active days (problems > 0)
+  const activeDays = yearData.filter((d) => d.problems > 0);
 
-    const avgProgress =
-      activeDays.length > 0 ? totalPercentage / activeDays.length : 0;
+  if (activeDays.length === 0) {
+    setYearlyStats({ avgProgress: 0 });
+    return;
+  }
 
-    setYearlyStats({ avgProgress });
-  }, [yearData]);
+  // Sum of percentages of only active days
+  const totalPercentage = activeDays.reduce(
+    (acc, d) => acc + (d.progressPercentage || 0),
+    0
+  );
+
+  // Average progress over active days
+  const avgProgress = totalPercentage / activeDays.length;
+
+  setYearlyStats({ avgProgress });
+}, [yearData]);
+
+
 
   // ---- FIX 2: Provide getWeeksForMonth (was undefined) ----
   const getWeeksForMonth = (monthDays, weekStart = 1) => {
@@ -476,7 +514,7 @@ function Dashboard() {
 
     return weeks;
   };
-  const intensityLevels = [0, 20, 40, 60, 80]; // % ranges
+  const intensityLevels = [0, 20, 40, 60, 80, 100]; // % ranges
 
   // Goals (can later be saved in Firestore if needed)
   const weeklyGoal = 25;
@@ -495,131 +533,234 @@ function Dashboard() {
     activeDays > 0 ? (totalProblemsThisYear / activeDays).toFixed(1) : 0;
 
   // Calculate solved problems dynamically
+  // helper: get ISO week number (Mon–Sun based)
+
+  const [badgeQueue, setBadgeQueue] = useState([]);
+  const [currentBadges, setCurrentBadges] = useState([]);
+  const [allBadges, setAllBadges] = useState([]);
+
+  // define first
+  const getWeekNumber = (date) => {
+    const d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+    const yearStart = new Date(d.getFullYear(), 0, 1);
+    return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  };
+
+  // --- Calculate solved problems ---
+  const shownIdsRef = useRef(new Set());
+  const currentWeek = getWeekNumber(new Date());
+  const currentYear = new Date().getFullYear();
+
   const weeklySolved = yearData
-    .slice(-7)
+    .filter((d) => {
+      const dDate = new Date(d.date);
+      return (
+        dDate.getFullYear() === currentYear &&
+        getWeekNumber(dDate) === currentWeek
+      );
+    })
     .reduce((sum, d) => sum + d.problems, 0);
+
   const monthlySolved = yearData
-    .slice(-30)
+    .filter((d) => {
+      const dDate = new Date(d.date);
+      return (
+        dDate.getFullYear() === currentYear &&
+        dDate.getMonth() === new Date().getMonth()
+      );
+    })
     .reduce((sum, d) => sum + d.problems, 0);
 
   const weeklyProgressPercent = Math.min(
     100,
     (weeklySolved / weeklyGoal) * 100
   );
-
   const monthlyProgressPercent = Math.min(
     100,
     (monthlySolved / monthlyGoal) * 100
   );
 
-  const [allBadges, setAllBadges] = useState([]);
-
-  // Badge definitions
-  const badgeMilestones = [
-    { streak: 25, name: "Streak Starter", icon: "🔥" },
-    { streak: 50, name: "Consistency Champ", icon: "🏆" },
-    { streak: 100, name: "Master Streak", icon: "⚡" },
-    { streak: 200, name: "Legendary Learner", icon: "🚀" },
-  ];
-
-  const progressMilestones = [
-    { progress: 25, name: "Getting Started", icon: "activity" },
-    { progress: 50, name: "Halfway There", icon: "zap" },
-    { progress: 75, name: "Almost Master", icon: "star" },
-    { progress: 100, name: "Goal Achiever", icon: "award" },
-  ];
-  const iconMap = {
-    activity: <Activity className="w-6 h-6 text-green-500" />,
-    zap: <Zap className="w-6 h-6 text-blue-500" />,
-    star: <Star className="w-6 h-6 text-purple-500" />,
-    award: <Award className="w-6 h-6 text-yellow-500" />,
-  };
-
+  // --- Badge sync ---
   useEffect(() => {
+    if (!user || !yearData?.length) return;
+    let isMounted = true;
+
     const syncBadges = async () => {
-      if (!user || !yearData || yearData.length === 0) return;
+      // --- Calculate streaks ---
+      let currentStreak = 0;
+      let bestStreak = 0;
+      let tempStreak = 0;
 
-      // --- Helper functions ---
-      const calculateCurrentStreak = (data) => {
-        let streak = 0;
-        const todayStr = new Date().toISOString().split("T")[0];
-        let lastIndex = data.length - 1;
-
-        if (data[lastIndex].date === todayStr && data[lastIndex].problems > 0) {
-          lastIndex = data.length - 1;
-        } else if (data[lastIndex].date === todayStr) {
-          lastIndex = data.length - 2;
+      for (let i = 0; i < yearData.length; i++) {
+        if (yearData[i].problems > 0) {
+          tempStreak++;
+          bestStreak = Math.max(bestStreak, tempStreak);
+        } else {
+          tempStreak = 0;
         }
+      }
+      for (let i = yearData.length - 1; i >= 0; i--) {
+        if (yearData[i].problems > 0) currentStreak++;
+        else break;
+      }
 
-        for (let i = lastIndex; i >= 0; i--) {
-          if (data[i]?.problems > 0) streak++;
-          else break;
-        }
+      if (!isMounted) return;
 
-        return streak;
-      };
-
-      const calculateBestStreak = (data) => {
-        let best = 0;
-        let current = 0;
-        data.forEach((d) => {
-          if (d.problems > 0) {
-            current++;
-            best = Math.max(best, current);
-          } else {
-            current = 0;
-          }
-        });
-        return best;
-      };
-
-      const currentStreak = calculateCurrentStreak(yearData);
-      const bestStreak = calculateBestStreak(yearData);
-
-      // --- Update userStats ---
       setUserStats((prev) => ({
         ...prev,
         streak: currentStreak,
-        bestStreak: bestStreak,
+        bestStreak,
         level: getLevelFromStreak(currentStreak),
         rank: getRankFromStreak(currentStreak),
       }));
 
-      // --- Streak badges (based on max streak) ---
-      // --- Streak badges based on user's max streak ---
+      // --- Dynamic badges ---
       const dynamicStreakBadges = badgeMilestones
+        .filter((b) => bestStreak >= b.streak)
         .map((b) => ({
           ...b,
-          earned:
-            bestStreak >= b.streak
-              ? `${b.streak} day${b.streak > 1 ? "s" : ""} max streak`
-              : null,
-        }))
-        .filter((b) => b.earned !== null);
-
-      // --- Progress badges (based on yearly avg) ---
-      const dynamicProgressBadges = progressMilestones
-        .filter((b) => yearlyStats.avgProgress >= b.progress)
-        .map((b) => ({
-          ...b,
-          earned: `${b.progress}% yearly progress`,
+          earned: `${b.streak} day${b.streak > 1 ? "s" : ""} max streak`,
         }));
 
+      const progress = yearlyStats?.avgProgress || 0;
+      const dynamicProgressBadges = progressMilestones
+        .filter((b) => progress >= b.progress)
+        .map((b) => ({ ...b, earned: `${b.progress}% yearly progress` }));
+
       const badgesToSave = [...dynamicStreakBadges, ...dynamicProgressBadges];
-      
 
-      // --- Save badges to Firestore ---
-      for (const badge of badgesToSave) {
-        await firebase.saveUserBadge(user.uid, badge);
+      // --- Fetch old badges ---
+      const oldBadges = await firebase.getUserBadges(user.uid);
+      console.log("OLDDDDDDD", oldBadges);
+
+      // --- Filter only truly new badges ---
+      const newlyUnlocked = badgesToSave.filter(
+        (b) => !oldBadges.some((ob) => ob.name === b.name)
+      );
+      console.log("NEWWWW", newlyUnlocked);
+
+      if (newlyUnlocked.length > 0) {
+        // Save & update once
+        await Promise.all(
+          newlyUnlocked.map((badge) => firebase.saveUserBadge(user.uid, badge))
+        );
+
+        // Immediately merge with oldBadges to avoid flicker
+        const updated = [...oldBadges, ...newlyUnlocked];
+        if (isMounted) {
+          setAllBadges(updated);
+
+          // Queue new ones for popup
+          setBadgeQueue((prev) => {
+            const combined = [...prev, ...newlyUnlocked];
+            // Deduplicate by badge name
+            return combined.filter(
+              (b, i, arr) => arr.findIndex((x) => x.name === b.name) === i
+            );
+          });
+        }
+      } else {
+        if (isMounted) setAllBadges(oldBadges);
       }
-
-      // --- Fetch updated badges ---
-      const storedBadges = await firebase.getUserBadges(user.uid);
-      setAllBadges(storedBadges);
     };
 
     syncBadges();
-  }, [user, yearData, yearlyStats.avgProgress]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user?.uid, yearData?.length, yearlyStats?.avgProgress]);
+
+  // --- Show popups ---
+  // --- Show popups ---
+  useEffect(() => {
+    if (badgeQueue.length > 0 && currentBadges.length === 0) {
+      // Take the *first* badge (or 2 if you want multiple at once)
+      const nextBadges = badgeQueue.slice(0, 2);
+      setCurrentBadges(nextBadges);
+
+      // Remove them from the queue
+      setBadgeQueue((prev) => prev.slice(nextBadges.length));
+    }
+  }, [badgeQueue, currentBadges]);
+
+  const handleClosePopup = () => {
+    setCurrentBadges([]); // clear current
+  };
+
+  useEffect(() => {
+    if (currentBadges.length > 0) {
+      const timer = setTimeout(() => {
+        setCurrentBadges([]); // dismiss automatically
+      }, 50000); // 5s like Windows toast
+      return () => clearTimeout(timer);
+    }
+  }, [currentBadges]);
+
+  // --- BadgePopup component ---
+  function BadgePopup({ badges, onClose }) {
+    if (!badges || badges.length === 0) return null;
+    console.log("POPUP");
+
+    return (
+      // 👈 you missed this
+      <AnimatePresence>
+        <motion.div
+          key="badge-popup"
+          initial={{ opacity: 0, scale: 0.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.8 }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
+          className="fixed inset-0 z-[9999] flex justify-center items-center bg-black/40 backdrop-blur-sm"
+        >
+          <div className="w-[22rem] bg-white/90 backdrop-blur-xl shadow-2xl rounded-3xl p-6 border border-white/40">
+            {/* Title */}
+            <h2 className="text-xl font-bold flex items-center gap-2 text-gray-800 text-center justify-center">
+              🎉 Achievement Unlocked!
+            </h2>
+
+            {/* Badges */}
+            <div className="flex mt-5 gap-4 justify-center">
+              {badges.map((badge, idx) => (
+                <motion.div
+                  key={`${badge.name}-${idx}`}
+                  whileHover={{ scale: 1.1, rotate: 2 }}
+                  className="flex flex-col items-center flex-1"
+                >
+                  <div
+                    className="w-16 h-16 flex items-center justify-center 
+                             rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 
+                             shadow-lg text-white text-3xl mb-3"
+                  >
+                    {typeof badge.icon === "string" && iconMap[badge.icon]
+                      ? iconMap[badge.icon]
+                      : badge.icon}
+                  </div>
+                  <p className="font-semibold text-sm text-gray-800">
+                    {badge.name}
+                  </p>
+                  <p className="text-xs text-gray-500">{badge.earned}</p>
+                </motion.div>
+              ))}
+            </div>
+
+            {/* Button */}
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={onClose}
+              className="mt-6 w-full bg-gradient-to-r from-blue-600 to-indigo-600 
+                      text-white text-sm px-4 py-2 rounded-xl shadow-md 
+                      hover:shadow-lg transition-all"
+            >
+              Dismiss 🚀
+            </motion.button>
+          </div>
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
 
   const [isOpen, setIsOpen] = useState(false);
   const [username, setUsername] = useState(); // default name
@@ -752,8 +893,35 @@ function Dashboard() {
     syncBadges();
   }, [userStats, yearlyStats, user]);
 
+  const yearlyStatsMap = yearData.reduce((acc, d) => {
+    const dDate = new Date(d.date);
+    const year = dDate.getFullYear();
 
- 
+    if (!acc[year]) {
+      acc[year] = { totalProblems: 0, activeDays: 0 };
+    }
+
+    acc[year].totalProblems += d.problems;
+    if (d.problems > 0) acc[year].activeDays += 1;
+
+    return acc;
+  }, {});
+
+  const yearlyStatsArray = Object.entries(yearlyStatsMap).map(
+    ([year, stats]) => {
+      const avgProgress =
+        stats.activeDays > 0
+          ? (stats.totalProblems / stats.activeDays) * 100
+          : 0;
+
+      return { year: Number(year), avgProgress };
+    }
+  );
+
+  const currentYearData = yearData.filter((d) => {
+    return new Date(d.date).getFullYear() === currentYear;
+  });
+
   return (
     <>
       <Navbar />
@@ -828,10 +996,10 @@ function Dashboard() {
                 <div className="flex items-center justify-center space-x-2 mt-2">
                   <Star className="w-4 h-4 text-yellow-500 fill-current" />
                   <span className="text-sm font-medium text-gray-700">
-                    Level {userStats?.level || 10}
+                    Level {userStats?.level || 0}
                   </span>
                   <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full">
-                    {userStats?.rank || "Novice"}
+                    {userStats?.rank || "loading..."}
                   </span>
                 </div>
               </div>
@@ -1009,9 +1177,8 @@ function Dashboard() {
                     </div>
                   </div>
                   <div className="text-sm flex justify-end w-full text-gray-600">
-                    
-                    <span className="font-medium"> {activeDays}</span><span className="ml-1"> active
-                    days</span> 
+                    <span className="font-medium"> {activeDays}</span>
+                    <span className="ml-1"> active days</span>
                   </div>
                 </div>
 
@@ -1411,14 +1578,17 @@ function Dashboard() {
         )}
       </>
       {loading && (
-  <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
-    <div className="bg-white rounded-xl p-6 w-[80vw] max-w-sm text-center flex flex-col items-center gap-3">
-      <div className="animate-spin border-4 border-green-400 border-t-transparent rounded-full w-10 h-10"></div>
-      <p className="text-lg font-medium">Uploading changes...</p>
-    </div>
-  </div>
-)}
-
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+          <div className="bg-white rounded-xl p-6 w-[80vw] max-w-sm text-center flex flex-col items-center gap-3">
+            <div className="animate-spin border-4 border-green-400 border-t-transparent rounded-full w-10 h-10"></div>
+            <p className="text-lg font-medium">Uploading changes...</p>
+          </div>
+        </div>
+      )}
+      {/* Other dashboard content */}
+      {currentBadges.length > 0 && (
+        <BadgePopup badges={currentBadges} onClose={handleClosePopup} />
+      )}
     </>
   );
 }

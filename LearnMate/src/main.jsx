@@ -11,8 +11,11 @@ import Dashboard from "./Pages/Dashboard.jsx";
 import { StudyProvider } from "./Context/StudyContext.jsx";
 import ContactPage from "./Pages/ContactPage.jsx";
 import Subscription from "./Pages/Subcriptio.jsx";
+import { StrictMode } from "react";
+import React from "react";
 
 createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
   <FirebaseProvider>
     <StudyProvider>
       <BrowserRouter>
@@ -29,4 +32,5 @@ createRoot(document.getElementById("root")).render(
       </BrowserRouter>
     </StudyProvider>
   </FirebaseProvider>
+  </React.StrictMode>
 );
